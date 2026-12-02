@@ -58,6 +58,33 @@
         return window.getCmsApiUrl(extra);
     }
 
+    window.__uploadedImagePreviewCache = window.__uploadedImagePreviewCache || {};
+
+    /** 提取 Google Drive 文件 ID（兼容 uc/file/thumbnail/lh3 多种链接形式） */
+    window.extractDriveFileId = function (url) {
+        const s = String(url || '').trim();
+        if (!s || s.startsWith('data:') || s.startsWith('blob:')) return '';
+        let m = /[?&]id=([a-zA-Z0-9_-]{10,})/i.exec(s);
+        if (m && m[1]) return m[1];
+        m = /\/file\/d\/([a-zA-Z0-9_-]{10,})/i.exec(s);
+        if (m && m[1]) return m[1];
+        m = /googleusercontent\.com\/d\/([a-zA-Z0-9_-]{10,})/i.exec(s);
+        if (m && m[1]) return m[1];
+        return '';
+    };
+
+    /** 将 Google Drive 图片外链统一转为浏览器可直连的 lh3.googleusercontent.com/d/{id}（规避 303 CORP 拦截） */
+    window.normalizeCloudImageUrl = function (url) {
+        const s = String(url || '').trim();
+        if (!s) return '';
+        if (s.startsWith('data:') || s.startsWith('blob:')) return s;
+        if (/drive\.google\.com|googleusercontent\.com/i.test(s)) {
+            const id = window.extractDriveFileId(s);
+            if (id) return 'https://lh3.googleusercontent.com/d/' + id;
+        }
+        return s;
+    };
+
     /** 统一判定卡片是否可见（兼容布尔 false、字符串 "false"、数字 0 及 hidden 标记） */
     function isCardVisible(o) {
         if (!o || typeof o !== 'object') return false;
@@ -71,7 +98,7 @@
         const helpType = (o.helpType === 'image' || o.helpType === 'text') ? o.helpType : '';
         return {
             helpType: helpType,
-            helpImg: String(o.helpImg || '').trim(),
+            helpImg: window.normalizeCloudImageUrl(o.helpImg || ''),
             helpText: String(o.helpText || '')
         };
     }
@@ -96,7 +123,7 @@
                 name: name,
                 pwd: pwd,
                 qrMode: qrMode,
-                img: String(o.img || '').trim(),
+                img: window.normalizeCloudImageUrl(o.img || ''),
                 wifiString: qrMode === 'link' ? wifiString : '',
                 visible: isCardVisible(o),
                 helpType: help.helpType,
@@ -127,7 +154,7 @@
                 id: String(o.id || ('company_' + (idx + 1))).trim(),
                 name: name || ssid || ('公司WiFi ' + (idx + 1)),
                 qrMode: qrMode,
-                imgPath: String(o.imgPath || '').trim(),
+                imgPath: window.normalizeCloudImageUrl(o.imgPath || ''),
                 ssid: ssid,
                 pwd: pwd,
                 qrText: qrText,
@@ -150,7 +177,7 @@
                 id: String(o.id || ('proxy_' + (idx + 1))).trim(),
                 name: String(o.name || '').trim(),
                 qrMode: o.qrMode === 'link' ? 'link' : 'image',
-                imgPath: String(o.imgPath || '').trim(),
+                imgPath: window.normalizeCloudImageUrl(o.imgPath || ''),
                 proxyUrl: String(o.proxyUrl || '').trim(),
                 visible: isCardVisible(o),
                 firstOnlineAt: String(o.firstOnlineAt || '2026/10/22 10:00:00').trim(),
@@ -177,7 +204,7 @@
                 name: String(o.name || '').trim(),
                 qrMode: qrMode,
                 url: String(o.url || '').trim(),
-                imgPath: String(o.imgPath || '').trim(),
+                imgPath: window.normalizeCloudImageUrl(o.imgPath || ''),
                 desc: String(o.desc || '').trim(),
                 visible: isCardVisible(o),
                 helpType: help.helpType,
@@ -242,14 +269,14 @@
             const qrMode = o.qrMode === 'image' ? 'image' : 'link';
             const rawIcon = String(o.icon || '').trim();
             // 不把内置大体积 SVG Data URI 写死进配置对象，避免撑爆 Apps Script 9KB 属性限制
-            const customIcon = window.isBuiltinAppIcon(rawIcon) ? '' : rawIcon;
+            const customIcon = window.isBuiltinAppIcon(rawIcon) ? '' : window.normalizeCloudImageUrl(rawIcon);
             return {
                 id: String(o.id || ('app_' + (idx + 1))).trim(),
                 name: name,
                 icon: customIcon,
                 qrMode: qrMode,
                 url: String(o.url || '').trim(),
-                imgPath: String(o.imgPath || '').trim(),
+                imgPath: window.normalizeCloudImageUrl(o.imgPath || ''),
                 desc: String(o.desc || '').trim(),
                 visible: isCardVisible(o),
                 helpType: help.helpType,
@@ -290,14 +317,14 @@
             const name = String(o.name || '').trim();
             const qrMode = o.qrMode === 'image' ? 'image' : 'link';
             const rawIcon = String(o.icon || '').trim();
-            const customIcon = window.isBuiltinAppIcon(rawIcon) ? '' : rawIcon;
+            const customIcon = window.isBuiltinAppIcon(rawIcon) ? '' : window.normalizeCloudImageUrl(rawIcon);
             return {
                 id: String(o.id || ('secret_' + (idx + 1))).trim(),
                 name: name,
                 icon: customIcon,
                 qrMode: qrMode,
                 url: String(o.url || '').trim(),
-                imgPath: String(o.imgPath || '').trim(),
+                imgPath: window.normalizeCloudImageUrl(o.imgPath || ''),
                 desc: String(o.desc || '').trim(),
                 visible: isCardVisible(o),
                 helpType: help.helpType,
@@ -329,7 +356,7 @@
                 url: activeUrl,
                 linkUrl: linkUrl,
                 uploadUrl: uploadUrl,
-                cover: String(o.cover || '').trim()
+                cover: window.normalizeCloudImageUrl(o.cover || '')
             };
         });
     }
@@ -461,7 +488,7 @@
                 tip: typeof b.tip === 'string' ? b.tip : def.tip,
                 helpEnabled: helpEnabled,
                 helpType: helpEnabled ? helpType : '',
-                helpImg: typeof b.helpImg === 'string' ? b.helpImg : def.helpImg,
+                helpImg: window.normalizeCloudImageUrl(typeof b.helpImg === 'string' ? b.helpImg : def.helpImg),
                 helpText: typeof b.helpText === 'string' ? b.helpText : def.helpText
             };
         });
@@ -615,6 +642,8 @@
         if (typeof remote.musicEnabled === 'boolean') out.musicEnabled = remote.musicEnabled;
         if (remote.background && typeof remote.background === 'object') {
             out.background = Object.assign({}, out.background, remote.background);
+            out.background.dayUrl = window.normalizeCloudImageUrl(out.background.dayUrl || '');
+            out.background.nightUrl = window.normalizeCloudImageUrl(out.background.nightUrl || '');
             out.background.videoEnabled = !!out.background.videoEnabled;
             out.background.dayVideoUrl = String(out.background.dayVideoUrl || '');
             out.background.nightVideoUrl = String(out.background.nightVideoUrl || '');
@@ -870,7 +899,16 @@
         if (type === 'image' && String(helpObj.helpImg || '').trim()) {
             const modal = document.getElementById('wifiGuideModal');
             const img = document.getElementById('wifiGuideImg');
-            if (img) img.src = String(helpObj.helpImg).trim();
+            if (img) {
+                const helpImgUrl = window.normalizeCloudImageUrl(helpObj.helpImg);
+                img.style.display = '';
+                img.removeAttribute('data-fallback-step');
+                img.setAttribute('data-origin-src', helpImgUrl);
+                img.onerror = function () {
+                    if (typeof window.imgFallback === 'function') window.imgFallback(this);
+                };
+                img.src = (window.__uploadedImagePreviewCache && window.__uploadedImagePreviewCache[helpImgUrl]) || helpImgUrl;
+            }
             if (modal) modal.style.display = 'flex';
         } else if (type === 'text' && String(helpObj.helpText || '').trim()) {
             const modal = document.getElementById('cardHelpModal');
@@ -1086,10 +1124,10 @@
         return attemptFetch(0);
     }
 
-    /** 统一的上报通道：readResponse=true 时读取 JSON 返回（后台管理用） */
-    window.postToApi = function (payload, readResponse) {
+    /** 统一的上报通道：readResponse=true 时读取 JSON 返回（后台管理用，带超时与非 JSON 错误安全提示） */
+    window.postToApi = async function (payload, readResponse) {
         const url = apiUrl('');
-        if (!url) return Promise.reject(new Error('未配置 REPORT_API_URL'));
+        if (!url) throw new Error('未配置 REPORT_API_URL');
         const primaryUrl = getPrimaryApiBase();
         // 当正式版主接口为老版 V1 且执行 UPDATE_CONFIG 时，同步向主接口下发一份兼容格式更新老表「全局配置」
         if (payload && payload.action === 'UPDATE_CONFIG' && primaryUrl && primaryUrl !== url) {
@@ -1102,13 +1140,45 @@
                 body: JSON.stringify(legacyPayload)
             }).catch(() => {});
         }
-        return fetch(url, {
-            method: 'POST',
-            mode: readResponse ? 'cors' : 'no-cors',
-            cache: 'no-store',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(payload)
-        }).then(r => (readResponse ? r.json() : { ok: true }));
+
+        const timeoutMs = (payload && payload.action === 'UPLOAD_FILE') ? 45000 : 25000;
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const tid = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+
+        try {
+            const fetchOpts = {
+                method: 'POST',
+                mode: readResponse ? 'cors' : 'no-cors',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify(payload)
+            };
+            if (ctrl) fetchOpts.signal = ctrl.signal;
+
+            const r = await fetch(url, fetchOpts);
+            if (!readResponse) return { ok: true };
+
+            const rawText = await r.text();
+            if (!r.ok) {
+                throw new Error(`云端接口返回异常（HTTP ${r.status}），请确认文件体积未超限并已开启代理`);
+            }
+            try {
+                return JSON.parse(rawText);
+            } catch (parseErr) {
+                throw new Error('云端接口返回格式异常（非 JSON），请检查 Google 代理或后端部署状态');
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') {
+                throw new Error('上传或请求超时，请检查代理网络后重试');
+            }
+            const msg = (err && err.message) ? String(err.message) : String(err || '');
+            if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+                throw new Error('无法连接 Google 云端接口，请确认当前电脑已开启代理');
+            }
+            throw err;
+        } finally {
+            if (tid) clearTimeout(tid);
+        }
     };
 
     /* ---------------- 前置代理自动探测状态加载器与判定 ---------------- */

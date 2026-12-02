@@ -19,12 +19,88 @@ const REPORT_API_URL = "https://script.google.com/macros/s/AKfycbx-1u4836W99nFQx
 // 软路由全局密钥：由脚本注入 DOM，避免明文写死在 HTML 源码中
 const SOFT_ROUTER_KEY = 'jd66666666';
 
-// 统一的图片降级处理（替代散落在各处的 onerror 内联表达式）
+// 统一的图片降级处理（支持 Google Drive 多级兜底与云端 ?action=media 拉取，最终再隐藏并展示占位图标）
 window.imgFallback = function(img) {
     if (!img) return;
-    img.style.display = 'none';
-    const fallback = img.nextElementSibling;
-    if (fallback && fallback.classList.contains('emoji-fallback')) fallback.style.display = 'block';
+    const rawOrigin = String(img.getAttribute('data-origin-src') || img.getAttribute('src') || img.src || '').trim();
+    if (!img.getAttribute('data-origin-src') && rawOrigin) {
+        img.setAttribute('data-origin-src', rawOrigin);
+    }
+
+    const hideToFallback = () => {
+        img.style.display = 'none';
+        const fallback = img.nextElementSibling;
+        if (fallback && fallback.classList.contains('emoji-fallback')) fallback.style.display = 'block';
+    };
+
+    const driveId = (typeof window.extractDriveFileId === 'function') ? window.extractDriveFileId(rawOrigin) : '';
+    if (!driveId) {
+        hideToFallback();
+        return;
+    }
+
+    let step = parseInt(img.getAttribute('data-fallback-step') || '0', 10);
+    const curSrc = String(img.getAttribute('src') || img.src || '').trim();
+    const lh3Url = 'https://lh3.googleusercontent.com/d/' + driveId;
+
+    if (step === 0) {
+        const cache = window.__uploadedImagePreviewCache || {};
+        const cachedData = cache[rawOrigin] || cache[lh3Url] || cache[driveId];
+        if (cachedData && curSrc !== cachedData) {
+            img.setAttribute('data-fallback-step', '1');
+            img.style.display = '';
+            img.src = cachedData;
+            return;
+        }
+        if (curSrc.indexOf('lh3.googleusercontent.com/d/' + driveId) === -1) {
+            img.setAttribute('data-fallback-step', '1');
+            img.style.display = '';
+            img.src = lh3Url;
+            return;
+        }
+        step = 1;
+    }
+
+    if (step === 1) {
+        img.setAttribute('data-fallback-step', '2');
+        img.style.display = '';
+        img.src = 'https://drive.google.com/thumbnail?id=' + driveId + '&sz=w1600';
+        return;
+    }
+
+    if (step === 2) {
+        img.setAttribute('data-fallback-step', '3');
+        img.style.display = '';
+        img.src = 'https://drive.google.com/uc?export=view&id=' + driveId;
+        return;
+    }
+
+    if (step === 3) {
+        img.setAttribute('data-fallback-step', '4');
+        const mediaUrl = (typeof window.getCmsApiUrl === 'function')
+            ? window.getCmsApiUrl('?action=media&id=' + encodeURIComponent(driveId))
+            : '';
+        if (mediaUrl) {
+            fetch(mediaUrl, { cache: 'no-store' })
+                .then(r => (r.ok ? r.json() : null))
+                .then(j => {
+                    if (j && j.ok && j.base64) {
+                        const dataUrl = 'data:' + (j.mimeType || 'image/png') + ';base64,' + j.base64;
+                        window.__uploadedImagePreviewCache = window.__uploadedImagePreviewCache || {};
+                        window.__uploadedImagePreviewCache[driveId] = dataUrl;
+                        window.__uploadedImagePreviewCache[lh3Url] = dataUrl;
+                        img.style.display = '';
+                        img.src = dataUrl;
+                    } else {
+                        hideToFallback();
+                    }
+                })
+                .catch(hideToFallback);
+            return;
+        }
+    }
+
+    hideToFallback();
 };
 
 let myTrafficChart = null; 
@@ -228,8 +304,45 @@ window.closeCardHelp = function () {
 };
 
 function copyToClipboard(elementId) { const el = document.getElementById(elementId); if (!el || el.innerText.includes('等待')) return showToast('无有效数据可复制'); navigator.clipboard.writeText(el.innerText).then(() => { showToast('✅ 复制成功'); }); }
-function showToast(message) { const toast = document.getElementById('toast'); toast.innerText = message; toast.classList.add('show'); setTimeout(() => { toast.classList.remove('show'); }, 1200); }
-function openModalWithImage(title, imgSrc) { const modal = document.getElementById('wifiModal'); if(!modal) return; document.getElementById('modalTitle').innerText = title; document.getElementById('modalQrBox').innerHTML = `<img src="${imgSrc}" alt="${title}" onerror="this.style.display='none'">`; modal.style.display = 'flex'; }
+function showToast(message, durationMs) {
+    const toast = document.getElementById('toast');
+    if (!toast) return;
+    const msgStr = String(message || '');
+    const waitMs = (typeof durationMs === 'number' && durationMs > 0)
+        ? durationMs
+        : ((msgStr.includes('❌') || msgStr.includes('⚠️')) ? 4000 : 2200);
+    if (window.__toastTimer) clearTimeout(window.__toastTimer);
+    toast.innerText = msgStr;
+    toast.classList.add('show');
+    window.__toastTimer = setTimeout(() => {
+        toast.classList.remove('show');
+    }, waitMs);
+}
+function openModalWithImage(title, imgSrc) {
+    const modal = document.getElementById('wifiModal');
+    if (!modal) return;
+    const titleEl = document.getElementById('modalTitle');
+    const boxEl = document.getElementById('modalQrBox');
+    if (titleEl) titleEl.innerText = String(title || '');
+    if (boxEl) {
+        boxEl.innerHTML = '';
+        const cleanSrc = typeof window.normalizeCloudImageUrl === 'function'
+            ? window.normalizeCloudImageUrl(imgSrc || '')
+            : String(imgSrc || '').trim();
+        if (!cleanSrc) {
+            boxEl.innerHTML = '<div style="padding:40px; color:#999;">暂无二维码图片</div>';
+        } else {
+            const cache = window.__uploadedImagePreviewCache || {};
+            const img = document.createElement('img');
+            img.alt = String(title || '');
+            img.setAttribute('data-origin-src', cleanSrc);
+            img.onerror = function () { window.imgFallback(this); };
+            img.src = cache[cleanSrc] || cleanSrc;
+            boxEl.appendChild(img);
+        }
+    }
+    modal.style.display = 'flex';
+}
 function closeWifiModal() { const m = document.getElementById('wifiModal'); if(m) m.style.display = 'none'; }
 function openFeedbackModal() { const m = document.getElementById('feedbackModal'); if(m) m.style.display = 'flex'; }
 function closeFeedbackModal() { const m = document.getElementById('feedbackModal'); if(m) m.style.display = 'none'; }
@@ -243,7 +356,9 @@ function startOnlineHeartbeat() {
         if (mode === 'custom') { let fixed = parseInt(cfg.cfgOnlineFixed || '25', 10); onlineEl.innerText = fixed + Math.floor(Math.random() * 3); } 
         else { onlineEl.innerText = window.lastCalculatedRealOnline; }
     };
-    runHeartbeat(); setInterval(runHeartbeat, 6000); 
+    runHeartbeat();
+    if (window.__onlineHeartbeatTimer) clearInterval(window.__onlineHeartbeatTimer);
+    window.__onlineHeartbeatTimer = setInterval(runHeartbeat, 6000);
 }
 
 function animateValue(obj, start, end, duration) {

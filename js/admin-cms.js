@@ -7,6 +7,14 @@
 const CMS_TOKEN_KEY = 'mnAdminToken';
 let cmsState = null;
 let cmsDirty = false; // 有未保存的本地修改时，不允许被远程内容覆盖
+
+function normImg(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    const clean = typeof window.normalizeCloudImageUrl === 'function' ? window.normalizeCloudImageUrl(raw) : raw;
+    const cache = window.__uploadedImagePreviewCache || {};
+    return cache[clean] || cache[raw] || clean;
+}
 // 审计大屏所有区块默认均为折叠状态（打开页面即收起，点击才展开）
 const cmsCollapsed = {
     topbar: true,
@@ -323,7 +331,8 @@ window.renderStaticCards = function () {
             : { status: 'unknown', dotState: 'unknown', firstOnlineAt: item.firstOnlineAt || '', checkedAgoText: '待检测' };
         const isMasked = st.status === 'down' && !dismissedProxyMasks.has(idx);
         const isLinkMode = item.qrMode === 'link';
-        const initImgSrc = isLinkMode ? '' : esc(item.imgPath || '');
+        const rawImgSrc = isLinkMode ? '' : String(item.imgPath || '').trim();
+        const initImgSrc = isLinkMode ? '' : esc(normImg(rawImgSrc));
         const dotCls = st.dotClass || `is-${st.dotState || st.status}`;
         const noteText = String(item.manualNote || st.manualNote || '').trim();
         const showHelp = hasCardHelpEnabled(item);
@@ -338,7 +347,7 @@ window.renderStaticCards = function () {
             <button type="button" class="proxy-copy-btn" style="${isMasked ? 'display:none;' : ''}" onclick="copyProxyUrl(${idx}, event)" title="复制前置代理链接">复制</button>
             ${showHelp ? `<button type="button" class="card-help-btn" title="查看说明" aria-label="查看说明" onclick="event.stopPropagation(); openAnyCardHelp('proxyList', ${idx})">?</button>` : ''}
             <div class="wifi-qr-box">
-                <img src="${initImgSrc}" class="qr-img" data-qr-idx="${idx}" alt="${esc(item.name)}" ${isLinkMode ? '' : 'onerror="imgFallback(this)"'}>
+                <img src="${initImgSrc}" data-origin-src="${isLinkMode ? '' : esc(rawImgSrc)}" class="qr-img" data-qr-idx="${idx}" alt="${esc(item.name)}" ${isLinkMode ? '' : 'onerror="imgFallback(this)"'}>
             </div>
             <div class="wifi-card-title proxy-card-title">
                 <span class="proxy-status-dot ${dotCls}" title="${esc(proxyStatusLabel(st))}"></span>
@@ -380,7 +389,8 @@ window.renderStaticCards = function () {
         if (!companyGrid) return;
 
         const isLinkMode = item.qrMode === 'link';
-        const initImgSrc = isLinkMode ? '' : esc(item.imgPath || '');
+        const rawCompanyImg = isLinkMode ? '' : String(item.imgPath || '').trim();
+        const initImgSrc = isLinkMode ? '' : esc(normImg(rawCompanyImg));
         const showHelp = hasCardHelpEnabled(item);
 
         const cardEl = document.createElement('div');
@@ -389,7 +399,7 @@ window.renderStaticCards = function () {
         cardEl.innerHTML = `
             ${showHelp ? `<button type="button" class="card-help-btn" title="查看说明" aria-label="查看说明" onclick="event.stopPropagation(); openAnyCardHelp('companyWifiList', ${idx})">?</button>` : ''}
             <div class="wifi-qr-box">
-                <img src="${initImgSrc}" class="qr-img" data-company-qr-idx="${idx}" alt="${esc(item.name)}" ${isLinkMode ? '' : 'onerror="imgFallback(this)"'}>
+                <img src="${initImgSrc}" data-origin-src="${isLinkMode ? '' : esc(rawCompanyImg)}" class="qr-img" data-company-qr-idx="${idx}" alt="${esc(item.name)}" ${isLinkMode ? '' : 'onerror="imgFallback(this)"'}>
             </div>
             <div class="wifi-card-title">${esc(item.name)}</div>
         `;
@@ -453,7 +463,7 @@ window.renderNetTestCards = function () {
                 <span class="net-url-full">${esc(fullUrl)}</span>
             </a>` : ''}
             <div class="net-test-qr-wrap" title="悬停或点击原地放大二维码">
-                <img class="net-test-qr-img" data-net-qr="${idx}" src="${isImgMode ? esc(item.imgPath) : ''}" alt="${esc(item.name)} 二维码">
+                <img class="net-test-qr-img" data-net-qr="${idx}" src="${isImgMode ? esc(normImg(item.imgPath)) : ''}" ${isImgMode ? `data-origin-src="${esc(item.imgPath)}" onerror="imgFallback(this)"` : ''} alt="${esc(item.name)} 二维码">
             </div>
             <div class="net-test-desc">${esc(item.desc || '')}</div>
         `;
@@ -529,9 +539,10 @@ function renderQrChipSectionGrid(gridId, listKey, rawList, showIconInChip) {
         const { fullUrl } = normalizeNetTestUrlPair(item.url);
         if (!isImgMode && !fullUrl && !item.name) return;
 
-        const iconUrl = typeof window.getDefaultAppIcon === 'function'
+        const rawIconUrl = typeof window.getDefaultAppIcon === 'function'
             ? window.getDefaultAppIcon(item.name, item.icon)
             : String(item.icon || '').trim();
+        const iconUrl = normImg(rawIconUrl);
         const showHelp = hasCardHelpEnabled(item);
 
         const slotEl = document.createElement('div');
@@ -551,7 +562,7 @@ function renderQrChipSectionGrid(gridId, listKey, rawList, showIconInChip) {
                     <span>${esc(item.name || '未命名')}</span>
                 </div>
                 <div class="app-dl-qr-wrap">
-                    <img class="app-dl-qr-img" src="${isImgMode ? esc(item.imgPath) : ''}" alt="${esc(item.name)} 二维码">
+                    <img class="app-dl-qr-img" src="${isImgMode ? esc(normImg(item.imgPath)) : ''}" ${isImgMode ? `data-origin-src="${esc(item.imgPath)}" onerror="imgFallback(this)"` : ''} alt="${esc(item.name)} 二维码">
                     ${iconUrl ? `<div class="app-dl-qr-logo-box"><img class="app-dl-qr-logo" src="${esc(iconUrl)}" alt="${esc(item.name)}" onerror="this.parentElement.style.display='none'"></div>` : ''}
                 </div>
                 <div class="app-dl-desc">${esc(item.desc || '使用手机相机扫码直达')}</div>
@@ -1348,18 +1359,30 @@ let proxyNodesLoaded = false;
 let proxyNodesLoading = false;
 let probeIntervalMinState = parseInt((window.SiteConfig && window.SiteConfig.cfgProbeIntervalMin) || '15', 10) || 15;
 
+function rerenderProxyNodesSubboxOnly() {
+    const subbox = document.getElementById('cmsProxyNodesSubbox');
+    if (subbox) {
+        subbox.outerHTML = renderProxyNodesSubbox();
+    } else {
+        renderCmsPanel();
+    }
+}
+
 window.cmsLoadProxyNodes = function (showNotice) {
-    if (!window.hasCloudApi || !window.hasCloudApi() || typeof REPORT_API_URL === 'undefined' || !REPORT_API_URL) {
+    const apiBaseUrl = (typeof window.getCmsApiUrl === 'function' && window.getCmsApiUrl(''))
+        || (typeof REPORT_API_URL !== 'undefined' ? String(REPORT_API_URL || '').trim() : '');
+    if (!apiBaseUrl) {
+        proxyNodesLoaded = true;
         return;
     }
     if (proxyNodesLoading) return;
     proxyNodesLoading = true;
-    fetch(REPORT_API_URL + '?action=proxynodes&_t=' + Date.now(), { cache: 'no-store' })
+    fetch(apiBaseUrl + '?action=proxynodes&_t=' + Date.now(), { cache: 'no-store' })
         .then(r => r.json())
         .then(j => {
             proxyNodesLoading = false;
+            proxyNodesLoaded = true;
             if (j && j.ok) {
-                proxyNodesLoaded = true;
                 if (j.probeIntervalMin) {
                     probeIntervalMinState = parseInt(j.probeIntervalMin, 10) || 15;
                     if (window.SiteConfig) window.SiteConfig.cfgProbeIntervalMin = String(probeIntervalMinState);
@@ -1377,12 +1400,16 @@ window.cmsLoadProxyNodes = function (showNotice) {
                     updatedAt: n.updatedAt || '',
                     isNew: false
                 })) : [];
-                renderCmsPanel();
+                rerenderProxyNodesSubboxOnly();
                 if (showNotice && typeof showToast === 'function') showToast('✅ 已同步 PROXY_Nodes 节点列表');
+            } else {
+                rerenderProxyNodesSubboxOnly();
             }
         })
         .catch(() => {
             proxyNodesLoading = false;
+            proxyNodesLoaded = true;
+            rerenderProxyNodesSubboxOnly();
         });
 };
 
@@ -1601,7 +1628,7 @@ function renderProxyNodesSubbox() {
         : `<div class="cms-tip">${proxyNodesLoading ? '⏳ 正在从 Google 表格 PROXY_Nodes 加载节点...' : '暂无探测节点，点击下方「➕ 新增前置探测节点」添加后即可由 GitHub Actions 自动探测（无需修改代码或 GitHub Secret）。'}</div>`;
 
     return `
-        <div class="cms-subbox" style="margin-bottom:16px;">
+        <div id="cmsProxyNodesSubbox" class="cms-subbox" style="margin-bottom:16px;">
             <div class="cms-subbox-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
                 <span>🛰️ 前置代理管理（Google 表格 <code>PROXY_Nodes</code> · 自动探测源）</span>
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1659,7 +1686,7 @@ function renderSectionBlockConfig(secKey, sectionLabel) {
                     <input type="text" placeholder="images/xxx.jpg 或 Drive 链接" value="${esc(b.helpImg || '')}" oninput="cmsSetSectionBlock('${secKey}','helpImg',this.value)"></div>` : ''}
             </div>
             ${isHelpOn && hType === 'image' ? `<div class="cms-item-bar" style="margin-top:10px;">
-                ${b.helpImg ? `<img class="cms-thumb" src="${esc(b.helpImg)}" alt="问号说明图预览" onerror="imgFallback(this)">` : ''}
+                ${b.helpImg ? `<img class="cms-thumb" src="${esc(normImg(b.helpImg))}" data-origin-src="${esc(b.helpImg)}" alt="问号说明图预览" onerror="imgFallback(this)">` : ''}
                 <label class="cms-file-btn">📤 上传问号说明图片
                     <input type="file" accept="image/*" onchange="cmsUploadFile(this,'image','__section__','${secKey}','helpImg')">
                 </label>
@@ -1717,7 +1744,7 @@ function renderCardHelpFieldSelect(group, index, card) {
 function renderCardHelpUploadBtn(group, index, card) {
     if (card.helpType !== 'image') return '';
     return `
-        ${card.helpImg ? `<img class="cms-thumb" src="${esc(card.helpImg)}" alt="问号图预览" onerror="imgFallback(this)">` : ''}
+        ${card.helpImg ? `<img class="cms-thumb" src="${esc(normImg(card.helpImg))}" data-origin-src="${esc(card.helpImg)}" alt="问号图预览" onerror="imgFallback(this)">` : ''}
         <label class="cms-file-btn">🖼 上传问号说明图
             <input type="file" accept="image/*" onchange="cmsUploadFile(this,'image','${group}',${index},'helpImg')">
         </label>
@@ -1845,7 +1872,7 @@ function cmsSectionProxy(group, sec) {
                 </div>
                 <div class="cms-item-bar">
                     ${qrMode === 'image' ? `
-                        ${c.imgPath ? `<img class="cms-thumb" src="${esc(c.imgPath)}" alt="预览" onerror="imgFallback(this)">` : ''}
+                        ${c.imgPath ? `<img class="cms-thumb" src="${esc(normImg(c.imgPath))}" data-origin-src="${esc(c.imgPath)}" alt="预览" onerror="imgFallback(this)">` : ''}
                         <label class="cms-file-btn">📤 上传二维码图片
                             <input type="file" accept="image/*" onchange="cmsUploadFile(this,'image','${group}',${i},'imgPath')">
                         </label>
@@ -1915,7 +1942,7 @@ function cmsSectionProxy(group, sec) {
             </div>
             <div class="cms-item-bar">
                 ${qrMode === 'image' ? `
-                    ${c.imgPath ? `<img class="cms-thumb" src="${esc(c.imgPath)}" alt="预览" onerror="imgFallback(this)">` : ''}
+                    ${c.imgPath ? `<img class="cms-thumb" src="${esc(normImg(c.imgPath))}" data-origin-src="${esc(c.imgPath)}" alt="预览" onerror="imgFallback(this)">` : ''}
                     <label class="cms-file-btn">📤 上传二维码图片
                         <input type="file" accept="image/*" onchange="cmsUploadFile(this,'image','${group}',${i},'imgPath')">
                     </label>
@@ -2006,7 +2033,7 @@ function cmsSectionWifi(sec) {
             </div>
             <div class="cms-item-bar">
                 ${qrMode === 'image' ? `
-                    ${c.img ? `<img class="cms-thumb" src="${esc(c.img)}" alt="预览" onerror="imgFallback(this)">` : ''}
+                    ${c.img ? `<img class="cms-thumb" src="${esc(normImg(c.img))}" data-origin-src="${esc(c.img)}" alt="预览" onerror="imgFallback(this)">` : ''}
                     <label class="cms-file-btn">📤 上传二维码图片
                         <input type="file" accept="image/*" onchange="cmsUploadFile(this,'image','baseWifiCards',${i},'img')">
                     </label>
@@ -2237,7 +2264,13 @@ window.cmsUploadMusicCover = function (input, index) {
                     base64
                 }, true).then(j => {
                     if (j && j.ok && j.file && j.file.url) {
-                        item.cover = j.file.url;
+                        const cloudCoverUrl = typeof window.normalizeCloudImageUrl === 'function'
+                            ? window.normalizeCloudImageUrl(j.file.url)
+                            : j.file.url;
+                        window.__uploadedImagePreviewCache = window.__uploadedImagePreviewCache || {};
+                        window.__uploadedImagePreviewCache[cloudCoverUrl] = dataUrl;
+                        if (j.file.id) window.__uploadedImagePreviewCache[j.file.id] = dataUrl;
+                        item.cover = cloudCoverUrl;
                         renderCmsPanel();
                         showToast('✅ 封面图已上传云端，正在自动同步歌单...');
                         if (typeof window.cmsSaveContent === 'function') {
@@ -2677,7 +2710,7 @@ function cmsSectionNetTest(sec) {
             </div>
             <div class="cms-item-bar">
                 ${qrMode === 'image' ? `
-                    ${c.imgPath ? `<img class="cms-thumb" src="${esc(c.imgPath)}" alt="二维码预览" onerror="imgFallback(this)">` : ''}
+                    ${c.imgPath ? `<img class="cms-thumb" src="${esc(normImg(c.imgPath))}" data-origin-src="${esc(c.imgPath)}" alt="二维码预览" onerror="imgFallback(this)">` : ''}
                     <label class="cms-file-btn">📤 上传二维码图片
                         <input type="file" accept="image/*" onchange="cmsUploadFile(this,'image','netTestList',${i},'imgPath')">
                     </label>
@@ -2715,9 +2748,10 @@ function renderAppQrCmsRows(group, itemLabel) {
         const isVisible = c.visible !== false;
         const qrMode = c.qrMode === 'image' ? 'image' : 'link';
         const { shortUrl, fullUrl } = normalizeNetTestUrlPair(c.url);
-        const iconUrl = typeof window.getDefaultAppIcon === 'function'
+        const rawIconUrl = typeof window.getDefaultAppIcon === 'function'
             ? window.getDefaultAppIcon(c.name, c.icon)
             : String(c.icon || '').trim();
+        const iconUrl = normImg(rawIconUrl);
         return `
         <div class="cms-item ${isVisible ? '' : 'is-hidden'}" draggable="true" ondragstart="cmsDragStart(event,'${group}',${i})" ondragover="cmsDragOver(event)" ondragleave="cmsDragLeave(event)" ondrop="cmsDrop(event,'${group}',${i})" ondragend="cmsDragEnd(event)">
             <div class="cms-item-head">
@@ -2753,7 +2787,7 @@ function renderAppQrCmsRows(group, itemLabel) {
             </div>
             <div class="cms-item-bar">
                 ${qrMode === 'image' ? `
-                    ${c.imgPath ? `<img class="cms-thumb" src="${esc(c.imgPath)}" alt="二维码预览" onerror="imgFallback(this)">` : ''}
+                    ${c.imgPath ? `<img class="cms-thumb" src="${esc(normImg(c.imgPath))}" data-origin-src="${esc(c.imgPath)}" alt="二维码预览" onerror="imgFallback(this)">` : ''}
                     <label class="cms-file-btn">📤 上传二维码图片
                         <input type="file" accept="image/*" onchange="cmsUploadFile(this,'image','${group}',${i},'imgPath')">
                     </label>
@@ -3134,41 +3168,214 @@ window.cmsDel = function (group, index) {
     renderCmsPanel();
 };
 
+function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('文件读取失败'));
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.readAsDataURL(file);
+    });
+}
+
+/**
+ * 上传前高清缩放与白底压缩（保证透明背景二维码不变黑、大尺寸截图压至 < 300KB 并保持高清晰度）
+ */
+function compressImageForUpload(file, opts) {
+    const o = opts || {};
+    const type = String(file.type || '').toLowerCase();
+    const fname = String(file.name || '').toLowerCase();
+    if (type.includes('svg') || type.includes('gif') || fname.endsWith('.svg') || fname.endsWith('.gif')) {
+        return readFileAsDataUrl(file).then(dataUrl => ({
+            dataUrl,
+            mimeType: file.type || (fname.endsWith('.svg') ? 'image/svg+xml' : 'image/gif'),
+            fileName: file.name || ('image_' + Date.now())
+        }));
+    }
+
+    const maxSide = o.isIcon ? 256 : (o.isBg ? 1920 : 1200);
+    const quality = o.isBg ? 0.86 : 0.90;
+
+    return readFileAsDataUrl(file).then(origDataUrl => new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            const w0 = img.width || 0;
+            const h0 = img.height || 0;
+            // 小于 300KB 且宽高不超过上限的小图直接原图保留无损画质
+            if (file.size <= 300 * 1024 && w0 > 0 && w0 <= maxSide && h0 <= maxSide) {
+                resolve({
+                    dataUrl: origDataUrl,
+                    mimeType: file.type || 'image/png',
+                    fileName: file.name || ('qr_' + Date.now() + '.png')
+                });
+                return;
+            }
+            try {
+                let w = w0 || maxSide;
+                let h = h0 || maxSide;
+                if (w > maxSide || h > maxSide) {
+                    if (w >= h) { h = Math.max(1, Math.round(h * maxSide / w)); w = maxSide; }
+                    else { w = Math.max(1, Math.round(w * maxSide / h)); h = maxSide; }
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, w, h);
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(img, 0, 0, w, h);
+                const jpegUrl = canvas.toDataURL('image/jpeg', quality);
+                const baseName = String(file.name || 'image').replace(/\.[^.]+$/, '');
+                resolve({
+                    dataUrl: jpegUrl,
+                    mimeType: 'image/jpeg',
+                    fileName: baseName + '.jpg'
+                });
+            } catch (e) {
+                resolve({
+                    dataUrl: origDataUrl,
+                    mimeType: file.type || 'image/png',
+                    fileName: file.name || ('image_' + Date.now() + '.png')
+                });
+            }
+        };
+        img.onerror = () => resolve({
+            dataUrl: origDataUrl,
+            mimeType: file.type || 'image/png',
+            fileName: file.name || ('image_' + Date.now() + '.png')
+        });
+        img.src = origDataUrl;
+    }));
+}
+
 window.cmsUploadFile = function (input, kind, group, index, key, bgKey) {
     const file = input.files && input.files[0];
     input.value = '';
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) { showToast('⚠️ 文件需小于 8MB'); return; }
+
+    const isImg = kind === 'image';
+    const maxBytes = (isImg ? 20 : 8) * 1024 * 1024;
+    if (file.size > maxBytes) {
+        showToast(isImg ? '⚠️ 原图文件需小于 20MB' : '⚠️ 音视频文件需小于 8MB');
+        return;
+    }
     if (!window.hasCloudApi || !window.hasCloudApi()) {
         return showToast('⚠️ 上传需要先部署 Google 后端；目前可先把图片传到图床后，把外链粘到「图片 URL」输入框');
     }
 
     const token = getAdminToken();
     if (!token) return;
-    showToast('⏳ 正在上传到 Google Drive...');
 
-    const reader = new FileReader();
-    reader.onerror = () => showToast('❌ 文件读取失败');
-    reader.onload = () => {
-        const base64 = String(reader.result).split(',')[1] || '';
-        window.postToApi({
-            action: 'UPLOAD_FILE', token, kind,
-            fileName: file.name,
-            mimeType: file.type || (kind === 'audio' ? 'audio/mpeg' : (kind === 'video' ? 'video/mp4' : 'image/png')),
-            base64
-        }, true).then(j => {
-            if (j && j.ok && j.file) {
-                if (bgKey) cmsSetBg(bgKey, j.file.url);
-                else if (group === '__section__') window.cmsSetSectionBlock(index, key, j.file.url);
-                else window.cmsSet(group, index, key, j.file.url);
-                showToast('✅ 上传成功，记得保存下发');
-                renderCmsPanel();
-            } else {
-                showToast('❌ ' + ((j && j.error) || '上传失败'));
+    // 锁定上传按钮防止重复点击，结束后恢复
+    const labelBtn = input.closest ? input.closest('.cms-file-btn') : null;
+    let savedLabelNodes = null;
+    if (labelBtn && labelBtn.dataset.uploading === '1') {
+        showToast('⏳ 该文件正在上传中，请稍候...');
+        return;
+    }
+    if (labelBtn) {
+        labelBtn.dataset.uploading = '1';
+        labelBtn.style.opacity = '0.6';
+        labelBtn.style.pointerEvents = 'none';
+        savedLabelNodes = [];
+        labelBtn.childNodes.forEach(node => {
+            if (node.nodeType === 3) {
+                savedLabelNodes.push({ node, text: node.textContent });
+                if (node.textContent.trim()) node.textContent = ' ⏳ 上传中…';
             }
-        }).catch(e => showToast('❌ 上传失败: ' + e.message));
+        });
+    }
+    const restoreBtn = () => {
+        if (!labelBtn) return;
+        delete labelBtn.dataset.uploading;
+        labelBtn.style.opacity = '';
+        labelBtn.style.pointerEvents = '';
+        if (savedLabelNodes) {
+            savedLabelNodes.forEach(item => { item.node.textContent = item.text; });
+        }
     };
-    reader.readAsDataURL(file);
+
+    showToast(isImg ? '⏳ 正在高清处理并上传到 Google Drive...' : '⏳ 正在上传到 Google Drive...');
+
+    const preparePromise = isImg
+        ? compressImageForUpload(file, { isIcon: key === 'icon', isBg: Boolean(bgKey) })
+        : readFileAsDataUrl(file).then(dataUrl => ({
+            dataUrl,
+            mimeType: file.type || (kind === 'audio' ? 'audio/mpeg' : (kind === 'video' ? 'video/mp4' : 'application/octet-stream')),
+            fileName: file.name || ('upload_' + Date.now())
+        }));
+
+    const uploadTask = preparePromise.then(prepared => {
+        const base64 = String(prepared.dataUrl || '').split(',')[1] || '';
+        if (!base64) throw new Error('文件编码为空');
+        if (base64.length * 0.75 > 8 * 1024 * 1024) {
+            throw new Error('压缩后仍超过 8MB 上限，请换小一些的文件');
+        }
+
+        const doUpload = (retryLeft) => window.postToApi({
+            action: 'UPLOAD_FILE',
+            token,
+            kind,
+            fileName: prepared.fileName,
+            mimeType: prepared.mimeType,
+            base64
+        }, true).catch(err => {
+            const msg = String((err && err.message) || '');
+            // 仅对网络波动/超时做 1 次自动重试，密钥错误等不重试
+            if (retryLeft > 0 && !msg.includes('密钥') && !msg.includes('上限')) {
+                return new Promise(res => setTimeout(res, 1000)).then(() => doUpload(retryLeft - 1));
+            }
+            throw err;
+        });
+
+        return doUpload(1).then(j => {
+            if (j && j.ok && j.file) {
+                const rawFileUrl = j.file.url || (j.file.id ? ('https://lh3.googleusercontent.com/d/' + j.file.id) : '');
+                const finalUrl = isImg && typeof window.normalizeCloudImageUrl === 'function'
+                    ? window.normalizeCloudImageUrl(rawFileUrl)
+                    : rawFileUrl;
+
+                if (isImg && prepared.dataUrl && finalUrl) {
+                    window.__uploadedImagePreviewCache = window.__uploadedImagePreviewCache || {};
+                    window.__uploadedImagePreviewCache[finalUrl] = prepared.dataUrl;
+                    if (rawFileUrl) window.__uploadedImagePreviewCache[rawFileUrl] = prepared.dataUrl;
+                    if (j.file.id) window.__uploadedImagePreviewCache[j.file.id] = prepared.dataUrl;
+                }
+
+                if (bgKey) cmsSetBg(bgKey, finalUrl);
+                else if (group === '__section__') window.cmsSetSectionBlock(index, key, finalUrl);
+                else window.cmsSet(group, index, key, finalUrl);
+
+                if (window.SiteContent && window.SiteContent.data && cmsState) {
+                    window.SiteContent.data = clone(cmsState);
+                    window.applySiteContent();
+                }
+                showToast('✅ 图片上传成功！请点击「🚀 保存并全网下发」生效', 3500);
+                renderCmsPanel();
+                return true;
+            }
+            const errMsg = (j && j.error) || '上传失败';
+            if (String(errMsg).includes('密钥')) {
+                localStorage.removeItem(CMS_TOKEN_KEY);
+                showToast('❌ 后台密钥错误，已重置缓存，请重新点击上传并输入正确密钥');
+            } else {
+                showToast('❌ ' + errMsg);
+            }
+            return false;
+        });
+    }).catch(e => {
+        const msg = (e && e.message) ? String(e.message) : '未知异常';
+        if (msg.includes('密钥')) {
+            localStorage.removeItem(CMS_TOKEN_KEY);
+            showToast('❌ 后台密钥错误，已重置缓存，请重新点击上传并输入正确密钥');
+        } else {
+            showToast('❌ 上传失败：' + msg);
+        }
+        return false;
+    }).finally(restoreBtn);
+
+    trackCmsUploadPromise(uploadTask);
 };
 
 window.cmsPreviewGuide = function () {
